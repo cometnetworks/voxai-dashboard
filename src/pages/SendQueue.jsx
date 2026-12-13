@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Send, Trash2, CheckCircle2, Clock, AlertCircle, Settings2, ChevronDown, ChevronUp, Sparkles, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { generateProspectDraft } from '../parser';
 
 const DAILY_LIMIT_KEY = 'vox_daily_limit';
 
@@ -50,52 +51,13 @@ function DraftEditor({ prospect, prospects, dailyLimit, onSave, onSend, onDiscar
   const handleBody    = (v) => { setBody(v);    setDirty(true); };
 
   const handleGenerate = async () => {
-    const groqKey       = import.meta.env.VITE_GROQ_API_KEY;
-    const openRouterKey = import.meta.env.VITE_OPENROUTER_API_KEY;
-    if (!groqKey && !openRouterKey) { toast.error('Configura VITE_GROQ_API_KEY'); return; }
-
     setGenerating(true);
     const toastId = toast.loading('Generando draft con IA...', { position: 'bottom-right' });
 
-    const prompt = `Genera un email de prospección frío B2B en español para:
-- Empresa: ${prospect.company}
-- Industria: ${prospect.industry || 'No especificada'}
-- Decisor: ${prospect.decisionMaker} — ${prospect.role}
-- Trigger: ${prospect.trigger || 'No especificado'}
-- Pain Points: ${(prospect.painPoints || []).join('; ')}
-- Tech Stack: ${prospect.techStack || 'No especificado'}
-- Caso de uso Vox: ${prospect.useCase || 'No especificado'}
-
-Reglas:
-1. Primer párrafo: conecta con algo específico de la empresa (trigger, años en mercado, posicionamiento)
-2. Segundo párrafo: identifica 1-2 pain points concretos y enlázalos con el reto de conseguir pipeline
-3. Tercer párrafo: presenta Vox Media Agency con 2 beneficios concretos en bullets (• )
-4. CTA: solicita 15-20 minutos esta semana o la próxima
-5. Cierre: "Saludos,\\nEquipo Vox Media Agency"
-6. Tono: profesional, directo, sin exageraciones
-7. Máximo 250 palabras en el cuerpo
-
-Devuelve SOLO JSON válido: { "subject": "...", "body": "..." }`;
-
     try {
-      const makeReq = (url, key, model) => fetch(url, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json',
-          ...(url.includes('openrouter') ? { 'HTTP-Referer': window.location.href, 'X-Title': 'VoxAI Dashboard' } : {}) },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }], temperature: 0.4, response_format: { type: 'json_object' } }),
-      });
-
-      let res = groqKey
-        ? await makeReq('https://api.groq.com/openai/v1/chat/completions', groqKey, 'llama-3.3-70b-versatile')
-        : null;
-      if ((!res || res.status === 429) && openRouterKey)
-        res = await makeReq('https://openrouter.ai/api/v1/chat/completions', openRouterKey, 'meta-llama/llama-3.3-70b-instruct');
-      if (!res || !res.ok) throw new Error(`Error IA (${res?.status})`);
-
-      const data   = await res.json();
-      const parsed = JSON.parse(data.choices[0].message.content);
-      setSubject(parsed.subject || '');
-      setBody(parsed.body || '');
+      const { subject: genSubject, body: genBody } = await generateProspectDraft(prospect);
+      setSubject(genSubject);
+      setBody(genBody);
       setDirty(true);
       toast.success('Draft generado', { id: toastId });
     } catch (err) {
